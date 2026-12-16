@@ -2,9 +2,61 @@
 
 **Proposal for discussion · Based on upstream 6ce9eb0e · No runtime implemented**
 
+## Agreed scope
+
+One developer switches between Codex, Claude Code and Pi on the same machine in the same working directory. Any supported agent can start or resume the work. The developer can switch without running a handoff command or summarizing the previous session.
+
+| When the first agent stops | What the next agent must do |
+| --- | --- |
+| Between phases | Find the approved plan and begin implementation without asking the developer to repeat recorded decisions. |
+| Partway through a phase | If three of eight steps are complete and still valid, resume at step four. Carry forward unresolved questions and outstanding checks. |
+| During an edit, without warning | Preserve staged, unstaged and untracked work. Compare the current files with the last known progress, identify partial edits and rerun checks whose results are uncertain. Never assume an interrupted step passed. |
+
+Test each scenario in both directions for every pair of supported agents. The incoming session must be able to continue without access to the outgoing chat. If the available evidence cannot resolve a decision, identify the specific uncertainty before acting on it.
+
+Concurrent writers, handoffs between developers and cross-machine coordination are outside this scope.
+
+### Context that survives a switch
+
+Keep the goal, constraints, workflow state, artifacts, approvals and verification results. For each significant decision, preserve the reason for it, alternatives considered and why they were rejected. Capture failed attempts, what the developer and agent learned from them, and any discussion that changes the next step. A full conversation transcript is unnecessary.
+
+To test this, have the developer reject one approach because it violates a project constraint. Have the first agent try another approach and encounter a failing check. Switch agents without a handoff. The incoming agent should be able to explain the constraint, distinguish the rejected option from the failed attempt and use the failure evidence to choose the next step.
+
+### Interface parity
+
+Use Claude Code as the reference for workflows, outcomes and quality guarantees. Keep command names, arguments and interaction patterns consistent wherever the host permits. When a host requires different syntax, document the equivalent invocation. Each host may implement the workflow differently.
+
+Test the same approved plan in each client. Compare how the developer starts the build, responds to prompts and resumes after a pause. Verify that the same checks block progress and that each client requires equivalent evidence before reporting success.
+
+### Missing platform capabilities
+
+When a native capability is unavailable, use an alternative only if it provides the same guarantees. If the client cannot establish equivalence, pause at the affected step, explain what is missing and leave the check pending for the next session.
+
+Test the [build review requirement](../../plugins/dev-team/skills/build/SKILL.md) with native delegation disabled. An independent reviewer in a separate process may satisfy the requirement if it reviews the same changes against the same criteria and returns verifiable evidence. Repeat with no independent reviewer available. The build must stop at the review step. Switching clients or submitting a self-review must leave that step pending.
+
+### Discovering and resuming work
+
+On startup, detect unfinished work in the current working directory. Also let the developer invoke [`/continue`](../../plugins/dev-team/skills/continue/SKILL.md) at any time. Both paths summarize progress, flag uncertainties and recommend the next action. Wait for explicit confirmation before resuming execution.
+
+Test by interrupting a build and opening another client. Decline the startup prompt and verify that the client leaves the interrupted work untouched. Invoke `/continue` later, verify that the summary reflects any intervening changes, then confirm and resume.
+
+### Storage and compatibility
+
+Keep runtime state in local files inside the project, with the existing Git ignore behavior. In downstream projects, [setup](../../plugins/dev-team/skills/setup/SKILL.md#L914) ignores `.claude/memory/`, `.claude/metrics/`, `.claude/plans/` and `plans/`. This includes the [default implementation plan](../../plugins/dev-team/skills/plan/SKILL.md#L31) and its progress checkboxes. Preserve custom plan locations, existing tracked files and project-specific ignore rules.
+
+For now, Claude Code, Codex and Pi should read and update Agentic Dev Team’s existing runtime files under `.claude/` in place. Keep client-specific settings separate and preserve the existing locations of plans.
+
+Defer moving shared state to `.dev-team/`. During a migration, one client could update a plan while another reads stale progress from the old location. Using the existing paths lets a developer switch clients without importing, copying or synchronizing state.
+
+Test both a fresh project and an existing project with progress and decisions under `.claude/memory/`. Start or resume a build in Claude Code, switch to Codex and complete a step. Return to Claude Code and verify that it sees the same updated plan and decisions. Check that the switch leaves client settings untouched, creates no `.dev-team/` directory and preserves Git tracking and ignore behavior.
+
+## Earlier architecture proposal
+
+The remaining sections preserve the original design for reference. SQLite, a separate workflow engine and distributed coordination are outside the agreed first implementation.
+
 Give each piece of work a stable ID. Let any coding agent ask what it can do next, claim a task and return evidence. Keep the workflow rules and the record of progress in the project’s control. A human can switch tools without copying a chat or trusting a model’s account of what passed.
 
-## The decision
+## Candidate approach
 
 Start with one local command-line program, provisionally called `adt`, and a versioned JSON contract. An agent that can read instructions, edit the project and run commands can participate with a short bootstrap prompt. Native plugin packaging, hooks and delegation are optional conveniences. A client without shell access needs a bridge to the same operations.
 
